@@ -30,6 +30,9 @@ export const META_COMMANDS = new Set([
   'screenshot', 'pdf', 'responsive',
   'chain', 'diff',
   'url', 'snapshot',
+  // Testcase-driven QA commands
+  'tc-parse', 'tc-run', 'tc-list', 'tc-templates',
+  'response-body', 'correlate-errors', 'trends',
 ]);
 
 export const ALL_COMMANDS = new Set([...READ_COMMANDS, ...WRITE_COMMANDS, ...META_COMMANDS]);
@@ -94,6 +97,14 @@ export const COMMAND_DESCRIPTIONS: Record<string, { category: string; descriptio
   // Meta
   'snapshot':{ category: 'Snapshot', description: 'Accessibility tree with @e refs for element selection. Flags: -i interactive only, -c compact, -d N depth limit, -s sel scope, -D diff vs previous, -a annotated screenshot, -o path output, -C cursor-interactive @c refs', usage: 'snapshot [flags]' },
   'chain':   { category: 'Meta', description: 'Run commands from JSON stdin. Format: [["cmd","arg1",...],...]' },
+  // Testcase-driven QA
+  'tc-parse':{ category: 'Testcase', description: 'Parse a test case file (natural language or structured)', usage: 'tc-parse <file>' },
+  'tc-run':  { category: 'Testcase', description: 'Run a parsed test case with error monitoring', usage: 'tc-run <file|tc-id> [--parallel]' },
+  'tc-list': { category: 'Testcase', description: 'List available test cases in project', usage: 'tc-list' },
+  'tc-templates': { category: 'Testcase', description: 'List available test case templates', usage: 'tc-templates' },
+  'response-body': { category: 'Testcase', description: 'Get captured response body for a URL', usage: 'response-body <url-pattern>' },
+  'correlate-errors': { category: 'Testcase', description: 'Correlate errors from console, network, and backend logs', usage: 'correlate-errors [--since <timestamp>]' },
+  'trends':  { category: 'Testcase', description: 'Show QA trend metrics', usage: 'trends [--days N]' },
 };
 
 // Load-time validation: descriptions must cover exactly the command sets

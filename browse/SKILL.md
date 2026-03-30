@@ -234,6 +234,17 @@ Refs are invalidated on navigation — run `snapshot` again after `goto`.
 |---------|-------------|
 | `snapshot [flags]` | Accessibility tree with @e refs for element selection. Flags: -i interactive only, -c compact, -d N depth limit, -s sel scope, -D diff vs previous, -a annotated screenshot, -o path output, -C cursor-interactive @c refs |
 
+### Testcase
+| Command | Description |
+|---------|-------------|
+| `correlate-errors [--since <timestamp>]` | Correlate errors from console, network, and backend logs |
+| `response-body <url-pattern>` | Get captured response body for a URL |
+| `tc-list` | List available test cases in project |
+| `tc-parse <file>` | Parse a test case file (natural language or structured) |
+| `tc-run <file|tc-id> [--parallel]` | Run a parsed test case with error monitoring |
+| `tc-templates` | List available test case templates |
+| `trends [--days N]` | Show QA trend metrics |
+
 ### Meta
 | Command | Description |
 |---------|-------------|

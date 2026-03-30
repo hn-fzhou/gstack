@@ -1,10 +1,17 @@
 /**
- * Meta commands — tabs, server control, screenshots, chain, diff, snapshot
+ * Meta commands — tabs, server control, screenshots, chain, diff, snapshot, QA
  */
 
 import type { BrowserManager } from './browser-manager';
 import { handleSnapshot } from './snapshot';
 import { getCleanText } from './read-commands';
+import { TCParser, getTCCache } from './tc-parser';
+import { ErrorCorrelator, ConsoleErrorSource, NetworkErrorSource } from './error-correlator';
+import { getTrendStore } from './trend-store';
+import { findResponsesByUrl } from './response-capture';
+import { SmartElementMatcher } from './element-matcher';
+import { consoleBuffer, networkBuffer } from './buffers';
+import { resolveConfig } from './config';
 import * as Diff from 'diff';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -265,6 +272,243 @@ export async function handleMetaCommand(
     // ─── Snapshot ─────────────────────────────────────
     case 'snapshot': {
       return await handleSnapshot(args, bm);
+    }
+
+    // ─── Testcase-driven QA ─────────────────────────────
+    case 'tc-parse': {
+      const filePath = args[0];
+      if (!filePath) throw new Error('Usage: tc-parse <file>');
+
+      const content = fs.readFileSync(filePath, 'utf-8');
+      const parser = new TCParser();
+      const tc = await parser.parse(content);
+
+      return JSON.stringify(tc, null, 2);
+    }
+
+    case 'tc-run': {
+      const filePath = args[0];
+      if (!filePath) throw new Error('Usage: tc-run <file|tc-id>');
+
+      // Parse test case
+      const content = fs.readFileSync(filePath, 'utf-8');
+      const parser = new TCParser();
+      const parseResult = await parser.parse(content);
+      const tc = parseResult.tc;
+
+      const page = bm.getPage();
+      const matcher = new SmartElementMatcher(page);
+      const results: string[] = [];
+      let stepNum = 0;
+
+      for (const step of tc.steps) {
+        stepNum++;
+        try {
+          let stepResult: string;
+
+          switch (step.action) {
+            case 'goto':
+              if (!step.value) throw new Error('goto requires URL');
+              await page.goto(step.value, { waitUntil: 'domcontentloaded', timeout: 15000 });
+              stepResult = `Navigated to ${step.value}`;
+              break;
+
+            case 'click': {
+              // Prefer semantic target over selector
+              const target = step.target || step.selector;
+              if (!target) throw new Error('click requires target or selector');
+
+              // Try smart matching first, fall back to direct selector
+              if (step.target && !step.selector?.startsWith('@') && !step.selector?.match(/^[.#\[:]/)) {
+                const clickResult = await matcher.clickElement(target);
+                if (clickResult.success) {
+                  stepResult = `Clicked "${target}" (${clickResult.selector})`;
+                } else {
+                  // Fallback to direct selector
+                  const clickSelector = bm.resolveRef(target);
+                  await page.click('locator' in clickSelector ? clickSelector.locator : clickSelector.selector);
+                  stepResult = `Clicked ${target}`;
+                }
+              } else {
+                const clickSelector = bm.resolveRef(target);
+                await page.click('locator' in clickSelector ? clickSelector.locator : clickSelector.selector);
+                stepResult = `Clicked ${target}`;
+              }
+              break;
+            }
+
+            case 'fill': {
+              const target = step.target || step.selector;
+              if (!target) throw new Error('fill requires target or selector');
+              if (!step.value) throw new Error('fill requires value');
+
+              // Try smart matching first
+              if (step.target && !step.selector?.startsWith('@') && !step.selector?.match(/^[.#\[:]/)) {
+                const fillResult = await matcher.fillElement(target, step.value);
+                if (fillResult.success) {
+                  stepResult = `Filled "${target}" with "${step.value}" (${fillResult.selector})`;
+                } else {
+                  // Fallback to direct selector
+                  const fillSelector = bm.resolveRef(target);
+                  await page.fill('locator' in fillSelector ? fillSelector.locator : fillSelector.selector, step.value);
+                  stepResult = `Filled ${target} with "${step.value}"`;
+                }
+              } else {
+                const fillSelector = bm.resolveRef(target);
+                await page.fill('locator' in fillSelector ? fillSelector.locator : fillSelector.selector, step.value);
+                stepResult = `Filled ${target} with "${step.value}"`;
+              }
+              break;
+            }
+
+            case 'verify': {
+              const target = step.target || step.selector;
+              if (!target) throw new Error('verify requires target or selector');
+              const assertion = step.assertion || 'visible';
+
+              // Try smart matching first
+              if (step.target && !step.selector?.startsWith('@') && !step.selector?.match(/^[.#\[:]/)) {
+                const verifyResult = await matcher.verifyElement(target, assertion);
+                if (verifyResult.success) {
+                  stepResult = `Verified "${target}" is ${assertion}`;
+                } else {
+                  // Fallback to direct selector
+                  const verifySelector = bm.resolveRef(target);
+                  if (assertion === 'visible') {
+                    await page.waitForSelector('locator' in verifySelector ? verifySelector.locator : verifySelector.selector, { state: 'visible', timeout: 10000 });
+                  } else if (assertion === 'hidden') {
+                    await page.waitForSelector('locator' in verifySelector ? verifySelector.locator : verifySelector.selector, { state: 'hidden', timeout: 10000 });
+                  }
+                  stepResult = `Verified ${target} is ${assertion}`;
+                }
+              } else {
+                const verifySelector = bm.resolveRef(target);
+                if (assertion === 'visible') {
+                  await page.waitForSelector('locator' in verifySelector ? verifySelector.locator : verifySelector.selector, { state: 'visible', timeout: 10000 });
+                } else if (assertion === 'hidden') {
+                  await page.waitForSelector('locator' in verifySelector ? verifySelector.locator : verifySelector.selector, { state: 'hidden', timeout: 10000 });
+                }
+                stepResult = `Verified ${target} is ${assertion}`;
+              }
+              break;
+            }
+
+            case 'wait':
+              if (typeof step.value === 'number') {
+                // Time-based wait
+                await new Promise(r => setTimeout(r, step.value));
+                stepResult = `Waited ${step.value}ms`;
+              } else if (step.target) {
+                // Smart wait for element
+                const locator = await matcher.waitForElement(step.target, step.timeout || 15000);
+                if (locator) {
+                  stepResult = `Waited for "${step.target}"`;
+                } else {
+                  throw new Error(`Element "${step.target}" not found within timeout`);
+                }
+              } else if (step.selector) {
+                await page.waitForSelector(step.selector, { timeout: step.timeout || 15000 });
+                stepResult = `Waited for ${step.selector}`;
+              } else {
+                await page.waitForLoadState('networkidle', { timeout: step.timeout || 15000 });
+                stepResult = 'Waited for network idle';
+              }
+              break;
+
+            default:
+              stepResult = `Skipped unknown action: ${step.action}`;
+          }
+
+          results.push(`✓ Step ${stepNum}: ${stepResult}`);
+        } catch (err: any) {
+          results.push(`✗ Step ${stepNum} FAILED: ${err.message}`);
+          break; // Stop on failure
+        }
+      }
+
+      return results.join('\n');
+    }
+
+    case 'tc-list': {
+      const config = resolveConfig();
+      const tcDir = path.join(config.stateDir, 'testcases');
+
+      if (!fs.existsSync(tcDir)) {
+        return 'No testcases directory found. Create .gstack/testcases/';
+      }
+
+      const files = fs.readdirSync(tcDir).filter(f => f.endsWith('.tc.md') || f.endsWith('.json'));
+      if (files.length === 0) {
+        return 'No test cases found in .gstack/testcases/';
+      }
+
+      return 'Available test cases:\n' + files.map(f => `  - ${f}`).join('\n');
+    }
+
+    case 'tc-templates': {
+      return `Available templates:
+  - login-flow: Basic login flow test
+  - form-validation: Form submission with validation
+  - crud-create: Create operation test
+  - search-flow: Search functionality test`;
+    }
+
+    case 'response-body': {
+      const pattern = args[0];
+      if (!pattern) throw new Error('Usage: response-body <url-pattern>');
+
+      const bodies = findResponsesByUrl(pattern);
+
+      if (bodies.length === 0) {
+        return `No response bodies matching "${pattern}"`;
+      }
+
+      return bodies.map(b => `--- ${b.url} ---\n${b.body.slice(0, 1000)}${b.body.length > 1000 ? '... (truncated)' : ''}`).join('\n\n');
+    }
+
+    case 'correlate-errors': {
+      const sinceStr = args.find(a => a === '--since');
+      const sinceIndex = sinceStr ? args.indexOf(sinceStr) : -1;
+      const since = sinceIndex >= 0 && args[sinceIndex + 1]
+        ? Date.now() - parseInt(args[sinceIndex + 1], 10) * 1000
+        : 0;
+
+      const consoleSource = new ConsoleErrorSource(consoleBuffer.toArray());
+      const networkSource = new NetworkErrorSource(networkBuffer.toArray());
+
+      const correlator = new ErrorCorrelator(consoleSource, networkSource);
+      const errors = correlator.correlate(since);
+
+      if (errors.length === 0) {
+        return 'No errors found';
+      }
+
+      return errors.map(e =>
+        `[${e.severity.toUpperCase()}] ${e.sources.join('+')}: ${e.consoleError?.text || e.networkError?.url || 'unknown'}`
+      ).join('\n');
+    }
+
+    case 'trends': {
+      const daysStr = args.find(a => a.startsWith('--days'));
+      const daysIndex = daysStr ? args.indexOf(daysStr) : -1;
+      const days = daysIndex >= 0 && args[daysIndex + 1]
+        ? parseInt(args[daysIndex + 1], 10)
+        : 7;
+
+      const config = resolveConfig();
+      const store = getTrendStore(config.stateDir);
+      const metrics = store.getTrendMetrics(days);
+
+      if (!metrics) {
+        return 'No trend data available';
+      }
+
+      return `QA Trends (last ${days} days):
+  Total runs: ${metrics.totalRuns}
+  Avg health score: ${metrics.avgHealthScore}
+  Trend: ${metrics.healthTrend}
+  Fix success rate: ${metrics.fixSuccessRate}%
+  Top errors: ${metrics.topErrors.slice(3).map(e => e.message).join(', ')}`;
     }
 
     default:

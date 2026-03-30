@@ -154,8 +154,10 @@ export async function runSkillTest(options: {
   // Write prompt to a temp file and pipe it via shell to avoid stdin buffering issues
   const promptFile = path.join(workingDirectory, '.prompt-tmp');
   fs.writeFileSync(promptFile, prompt);
-
-  const proc = Bun.spawn(['sh', '-c', `cat "${promptFile}" | claude ${args.map(a => `"${a}"`).join(' ')}`], {
+  console.log('prompt:[PROMPT]', prompt);
+  const shellCmd = `cat "${promptFile}" | claude ${args.map(a => `"${a}"`).join(' ')}`;
+  console.log('cmd:[SPAWN CMD]', shellCmd);
+  const proc = Bun.spawn(['sh', '-c', shellCmd], {
     cwd: workingDirectory,
     stdout: 'pipe',
     stderr: 'pipe',
@@ -180,6 +182,9 @@ export async function runSkillTest(options: {
   const reader = proc.stdout.getReader();
   const decoder = new TextDecoder();
   let buf = '';
+
+  // Track if we've received the final result
+  let gotResult = false;
 
   try {
     while (true) {
@@ -231,6 +236,16 @@ export async function runSkillTest(options: {
               }
             }
           }
+
+          // CRITICAL: Detect result event and terminate process
+          // claude -p doesn't auto-exit when hooks are active, so we must kill it
+          if (event.type === 'result') {
+            gotResult = true;
+            // Give a short grace period for any final stderr, then kill
+            setTimeout(() => {
+              try { proc.kill(); } catch { /* already dead */ }
+            }, 100);
+          }
         } catch { /* skip — parseNDJSON will handle it later */ }
 
         // Append raw NDJSON line to per-test transcript file
@@ -238,6 +253,9 @@ export async function runSkillTest(options: {
           try { fs.appendFileSync(path.join(runDir, `${safeName}.ndjson`), line + '\n'); } catch { /* non-fatal */ }
         }
       }
+
+      // Exit loop if we got result and process was killed
+      if (gotResult) break;
     }
   } catch { /* stream read error — fall through to exit code handling */ }
 

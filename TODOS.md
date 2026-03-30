@@ -263,6 +263,42 @@
 **Effort:** S
 **Priority:** P3
 
+### Testcase-driven QA (planned 2026-03-27)
+
+**What:** Natural language test cases with console/network/backend monitoring, error correlation, fix suggestions, trend tracking, self-healing selectors, TC library.
+
+**Why:** User-requested: systematic QA driven by test cases, not ad-hoc exploration. Detect errors across all sources (browser, network, backend logs), correlate them to test steps, suggest fixes.
+
+**Context:** CEO review completed 2026-03-27. See `~/.gstack/projects/garrytan-gstack/ceo-plans/2026-03-27-testcase-driven-qa.md` for full plan.
+
+**Effort:** XL
+**Priority:** P1
+**Depends on:** None
+
+### QA CI/CD GitHub Action for TC mode
+
+**What:** Run testcase-driven QA as GitHub Action step on PRs, post results as comment, fail PR if critical issues found.
+
+**Why:** Automated quality gate in CI. Catch regressions before merge using natural language test cases.
+
+**Context:** Deferred from testcase-driven QA CEO review (2026-03-27). Depends on TC mode implementation.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** Testcase-driven QA
+
+### Multi-environment QA testing
+
+**What:** Run same test cases against multiple URLs (dev/staging/prod) simultaneously with comparison.
+
+**Why:** Catch environment-specific bugs. Verify consistency across deployments.
+
+**Context:** Deferred from testcase-driven QA CEO review (2026-03-27).
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** Testcase-driven QA
+
 ## Retro
 
 ### Deployment health tracking (retro + browse)

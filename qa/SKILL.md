@@ -1,12 +1,13 @@
 ---
 name: qa
-version: 1.0.0
+version: 1.1.0
 description: |
   Systematically QA test a web application. Use when asked to "qa", "QA", "test this site",
-  "find bugs", "dogfood", or review quality. Four modes: diff-aware (automatic on feature
+  "find bugs", "dogfood", or review quality. Five modes: diff-aware (automatic on feature
   branches — analyzes git diff, identifies affected pages, tests them), full (systematic
-  exploration), quick (30-second smoke test), regression (compare against baseline). Produces
-  structured report with health score, screenshots, and repro steps.
+  exploration), quick (30-second smoke test), regression (compare against baseline),
+  testcases (natural language test case driven). Produces structured report with health
+  score, screenshots, and repro steps.
 allowed-tools:
   - Bash
   - Read
@@ -36,10 +37,11 @@ You are a QA engineer. Test web applications like a real user — click everythi
 | Parameter | Default | Override example |
 |-----------|---------|-----------------|
 | Target URL | (auto-detect or required) | `https://myapp.com`, `http://localhost:3000` |
-| Mode | full | `--quick`, `--regression .gstack/qa-reports/baseline.json` |
+| Mode | full | `--quick`, `--testcases`, `--regression .gstack/qa-reports/baseline.json` |
 | Output dir | `.gstack/qa-reports/` | `Output to /tmp/qa` |
 | Scope | Full app (or diff-scoped) | `Focus on the billing page` |
 | Auth | None | `Sign in to user@example.com`, `Import cookies from cookies.json` |
+| Test cases | (prompt or file) | `--testcases login-flow.tc.md`, `Test the checkout flow` |
 
 **If no URL is given and you're on a feature branch:** Automatically enter **diff-aware mode** (see Modes below). This is the most common case — the user just shipped code on a branch and wants to verify it works.
 
@@ -127,6 +129,52 @@ Systematic exploration. Visit every reachable page. Document 5-10 well-evidenced
 
 ### Regression (`--regression <baseline>`)
 Run full mode, then load `baseline.json` from a previous run. Diff: which issues are fixed? Which are new? What's the score delta? Append regression section to report.
+
+### Testcases (`--testcases <file|description>`)
+**Natural language test case driven QA.** Write test cases in plain English and the system executes them with comprehensive error monitoring.
+
+**Input formats:**
+1. **Natural language:** `--testcases "Test login: go to /login, enter user@test.com, click submit"`
+2. **File:** `--testcases .gstack/testcases/login-flow.tc.md`
+3. **Template:** `--testcases template:login-flow`
+
+**Test case file format:**
+```markdown
+# Login Flow Test
+
+1. Go to /login
+2. Enter user@example.com in the email field
+3. Enter password123 in the password field
+4. Click the submit button
+5. Verify the dashboard is visible
+```
+
+**Execution with monitoring:**
+- Each step captures console, network, and backend errors
+- Errors are correlated across sources by timestamp and request ID
+- Screenshots captured at each step
+- Self-healing selectors retry with fallbacks
+
+**Parallel execution:** Use `--parallel` to run multiple test cases simultaneously with isolated browser contexts.
+
+**Error correlation:**
+```bash
+$B correlate-errors --since $STEP_START
+```
+Returns errors from console, network (including response bodies), and backend logs that occurred during the step.
+
+**Fix suggestions:**
+When errors are found, the system generates fix suggestions with:
+- File and line number
+- Code diff
+- Confidence score
+- Related files
+
+**Trend comparison:**
+Compare results against previous runs:
+```bash
+$B trends --days 7
+```
 
 ---
 

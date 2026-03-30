@@ -148,3 +148,100 @@ export function readVersionHash(execPath: string = process.execPath): string | n
     return null;
   }
 }
+
+// ─── QA Testcase-Driven Configuration ────────────────────────────────────────
+
+/**
+ * Memory limits for QA test execution.
+ * All sizes in bytes.
+ */
+export const QA_MEMORY_CONFIG = {
+  /** Maximum response body size per request (10MB) */
+  responseMaxPerRequest: 10 * 1024 * 1024,
+  /** Maximum total response body storage (100MB) */
+  responseMaxTotal: 100 * 1024 * 1024,
+  /** Eviction policy when over budget */
+  responseEvictionPolicy: 'lru' as const,
+
+  /** Maximum parallel browser contexts (~200MB each) */
+  maxParallelContexts: 4,
+  /** Maximum parallel LLM API calls */
+  maxParallelLLMCalls: 2,
+
+  /** Memory warning threshold (300MB) */
+  memoryWarnThreshold: 300 * 1024 * 1024,
+  /** Hard memory limit (500MB) */
+  memoryHardLimit: 500 * 1024 * 1024,
+  /** Whether to trigger GC when approaching threshold */
+  gcOnThreshold: true,
+};
+
+/**
+ * Timeout configuration for QA operations.
+ * All times in milliseconds.
+ */
+export const QA_TIMEOUT_CONFIG = {
+  /** Default timeout for test steps */
+  stepTimeout: 15_000,
+  /** Timeout for element waiting */
+  elementWaitTimeout: 10_000,
+  /** Timeout for page navigation */
+  navigationTimeout: 30_000,
+  /** Timeout for LLM API calls */
+  llmTimeout: 30_000,
+  /** Timeout for fix suggestion generation */
+  fixSuggestionTimeout: 45_000,
+};
+
+/**
+ * LLM retry configuration.
+ */
+export const QA_LLM_RETRY_CONFIG = {
+  /** Maximum retries for LLM calls */
+  maxRetries: 2,
+  /** Base delay for exponential backoff (ms) */
+  baseDelayMs: 1_000,
+  /** Maximum delay for exponential backoff (ms) */
+  maxDelayMs: 10_000,
+  /** Jitter factor (0-1) */
+  jitter: 0.3,
+};
+
+/**
+ * Error correlation configuration.
+ */
+export const QA_CORRELATION_CONFIG = {
+  /** Time window for correlating errors (±2 seconds) */
+  timeWindowMs: 2_000,
+  /** Minimum confidence for error grouping */
+  minGroupingConfidence: 0.7,
+  /** Whether to deduplicate identical errors */
+  deduplicateErrors: true,
+  /** Maximum errors to correlate per step */
+  maxErrorsPerStep: 50,
+};
+
+/**
+ * Trend store configuration.
+ */
+export const QA_TREND_CONFIG = {
+  /** SQLite database filename */
+  dbFilename: 'trends.db',
+  /** Maximum runs to keep in database */
+  maxRuns: 1000,
+  /** Days to keep data before pruning */
+  retentionDays: 90,
+};
+
+/**
+ * Degradation level thresholds.
+ * System degrades when multiple components fail.
+ */
+export const QA_DEGRADATION_CONFIG = {
+  /** Timeout before marking LLM as unavailable */
+  llmTimeoutThreshold: 3,
+  /** Number of retries before marking backend logs as unavailable */
+  backendLogRetryThreshold: 3,
+  /** Number of SQLite lock errors before disabling persistence */
+  sqliteLockThreshold: 3,
+};
